@@ -1,0 +1,193 @@
+// AutoBlog database schema — hosted on Supabase (PostgreSQL).
+//
+// DATABASE_URL  -> Supabase "Transaction pooler" connection string (port 6543, ?pgbouncer=true)
+// DIRECT_URL    -> Supabase "Session pooler"/direct connection string (port 5432), used for migrations
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  name           String
+  password       String
+  groqApiKey     String?
+  plan           Plan            @default(FREE)
+  // Bumped on password change / "log out everywhere" to invalidate old JWTs
+  tokenVersion   Int             @default(0)
+  sites          Site[]
+  posts          Post[]
+  workflows      Workflow[]
+  socialAccounts SocialAccount[]
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @default(now()) @updatedAt
+}
+
+model Site {
+  id             String          @id @default(cuid())
+  userId         String
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String
+  url            String
+  platform       Platform
+  credentials    Json
+  status         SiteStatus      @default(ACTIVE)
+  posts          Post[]
+  workflows      Workflow[]
+  socialAccounts SocialAccount[]
+  createdAt      DateTime        @default(now())
+
+  @@index([userId])
+}
+
+model Post {
+  id               String        @id @default(cuid())
+  userId           String
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId           String
+  site             Site          @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  workflowId       String?
+  title            String
+  slug             String
+  content          String        @db.Text
+  excerpt          String?
+  keywords         String[]
+  categories       String[]
+  tags             String[]
+  tone             String
+  wordCount        Int
+  status           PostStatus    @default(DRAFT)
+  scheduledAt      DateTime?
+  publishedAt      DateTime?
+  publishAttempts  Int           @default(0)
+  wpPostId         Int?
+  featuredImageUrl String?
+  featuredMediaId  Int?
+  errorLog         String?
+  metaDescription  String?
+  seoTitle         String?
+  focusKeyword     String?
+  schemaMarkup     String?       @db.Text
+  readabilityScore Int?
+  socialShares     SocialShare[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@index([userId, createdAt])
+  @@index([status, scheduledAt])
+  @@index([siteId])
+}
+
+model Workflow {
+  id               String    @id @default(cuid())
+  userId           String
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId           String
+  site             Site      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  name             String
+  // Cron expression (5 fields), evaluated in `timezone`
+  schedule         String
+  timezone         String    @default("UTC")
+  topic            String
+  keywords         String[]
+  tone             String
+  wordCount        Int
+  scheduleData     Json?
+  isActive         Boolean   @default(true)
+  lastRunAt        DateTime?
+  nextRunAt        DateTime?
+  lastError        String?
+  referenceContent String?   @db.Text
+  contactPhone     String?
+  contactEmail     String?
+  contactWebsite   String?
+  targetAudience   String?
+  blogGoal         String?   @default("rank")
+  createdAt        DateTime  @default(now())
+
+  @@index([isActive, nextRunAt])
+  @@index([userId])
+}
+
+enum Platform {
+  WORDPRESS
+  NEXTJS
+}
+
+enum PostStatus {
+  DRAFT
+  SCHEDULED
+  PUBLISHING
+  PUBLISHED
+  FAILED
+}
+
+enum SiteStatus {
+  ACTIVE
+  INACTIVE
+  ERROR
+}
+
+enum Plan {
+  FREE
+  PRO
+  AGENCY
+}
+
+model SocialAccount {
+  id           String         @id @default(cuid())
+  userId       String
+  user         User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  siteId       String
+  site         Site           @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  platform     SocialPlatform
+  accountName  String
+  credentials  Json // AES-256-GCM encrypted JSON string
+  isActive     Boolean        @default(true)
+  expiresAt    DateTime?
+  createdAt    DateTime       @default(now())
+  socialShares SocialShare[]
+
+  @@unique([siteId, platform])
+  @@index([userId])
+}
+
+model SocialShare {
+  id              String         @id @default(cuid())
+  postId          String
+  post            Post           @relation(fields: [postId], references: [id], onDelete: Cascade)
+  socialAccountId String
+  socialAccount   SocialAccount  @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+  platform        SocialPlatform
+  shareId         String?
+  shareUrl        String?
+  status          ShareStatus    @default(PENDING)
+  caption         String?        @db.Text
+  error           String?
+  sharedAt        DateTime?
+  createdAt       DateTime       @default(now())
+
+  @@index([postId])
+}
+
+enum SocialPlatform {
+  FACEBOOK
+  INSTAGRAM
+  LINKEDIN
+  TWITTER
+  THREADS
+  YOUTUBE
+}
+
+enum ShareStatus {
+  PENDING
+  SHARED
+  FAILED
+}
