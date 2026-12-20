@@ -5,8 +5,10 @@
  * already exists — the classic sign of a pgbouncer URL missing ?pgbouncer=true).
  */
 export function dbErrorCode(error: unknown): string | undefined {
-  const err = error as { code?: unknown; errorCode?: unknown; name?: unknown; message?: unknown } | null;
+  const err = error as { code?: unknown; errorCode?: unknown; name?: unknown; message?: unknown; meta?: { code?: unknown } } | null;
   if (!err) return undefined;
+  // P2010 ("raw query failed") wraps the underlying Postgres SQLSTATE in meta.code.
+  if (typeof err.code === 'string' && typeof err.meta?.code === 'string') return `${err.code}/PG_${err.meta.code}`;
   if (typeof err.code === 'string') return err.code;
   if (typeof err.errorCode === 'string') return err.errorCode;
   if (typeof err.message === 'string') {
