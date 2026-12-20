@@ -1,4 +1,4 @@
-import { env, allowedOrigins } from './config/env.js';
+import { env, allowedOrigins, isServerless } from './config/env.js';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -15,7 +15,7 @@ import { dashboardRouter } from './routes/dashboard.js';
 import { authRouter } from './routes/auth.js';
 import { settingsRouter } from './routes/settings.js';
 import { socialRouter } from './routes/social.js';
-import { startScheduler, stopScheduler } from './jobs/scheduler.js';
+import { startScheduler, stopScheduler, runSchedulerTick } from './jobs/scheduler.js';
 import { LOCAL_UPLOAD_DIR } from './services/storage.service.js';
 
 // Never let a slow third-party API hang a request forever.
@@ -101,6 +101,17 @@ app.use('/api/dashboard', requireAuth, dashboardRouter);
 app.use('/api/settings', requireAuth, settingsRouter);
 app.use('/api/social', requireAuth, socialRouter);
 
+// ── Scheduler tick (Vercel Cron or any external cron) ───────
+// Vercel Cron sends "Authorization: Bearer <CRON_SECRET>". External cron
+// services (e.g. on Vercel Hobby, where Vercel Cron runs only daily) must send the same header.
+app.get('/api/cron/tick', async (req, res) => {
+  if (!env.CRON_SECRET || req.headers.authorization !== `Bearer ${env.CRON_SECRET}`) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+  const result = await runSchedulerTick();
+  res.status(result.ok ? 200 : 500).json({ success: result.ok, ...result });
+});
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ success: false, error: 'Not found' });
 });
@@ -123,24 +134,31 @@ app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
   });
 });
 
-const server = app.listen(env.PORT, '0.0.0.0', () => {
-  console.log(`🚀 API server running on port ${env.PORT} (${env.NODE_ENV})`);
-  startScheduler();
-});
+// On Vercel the platform imports this default export and runs it as a function:
+// there is no long-lived process, so no listener and no in-process scheduler
+// (Vercel Cron calls /api/cron/tick instead).
+export default app;
 
-// ── Graceful shutdown ────────────────────────────────────────
-let shuttingDown = false;
-async function shutdown(signal: string) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(`${signal} received, shutting down...`);
-  server.close();
-  await stopScheduler();
-  await prisma.$disconnect();
-  process.exit(0);
+if (!isServerless) {
+  const server = app.listen(env.PORT, '0.0.0.0', () => {
+    console.log(`🚀 API server running on port ${env.PORT} (${env.NODE_ENV})`);
+    startScheduler();
+  });
+
+  // ── Graceful shutdown ──────────────────────────────────────
+  let shuttingDown = false;
+  const shutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`${signal} received, shutting down...`);
+    server.close();
+    await stopScheduler();
+    await prisma.$disconnect();
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled promise rejection:', reason);
+  });
 }
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('unhandledRejection', (reason) => {
-  console.error('Unhandled promise rejection:', reason);
-});

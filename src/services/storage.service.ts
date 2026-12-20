@@ -2,7 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import { env } from '../config/env.js';
+import { env, isServerless } from '../config/env.js';
 import { extensionFor } from '../middleware/upload.js';
 
 /**
@@ -40,6 +40,11 @@ export async function storeImage(folder: string, file: { buffer: Buffer; mimetyp
     });
     if (error) throw new Error(`Storage upload failed: ${error.message}`);
     return bucket.getPublicUrl(objectPath).data.publicUrl;
+  }
+
+  if (isServerless) {
+    // Serverless filesystems are read-only (and per-instance), so local uploads can't work there.
+    throw new Error('Image uploads need Supabase Storage: set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY');
   }
 
   const target = path.join(LOCAL_UPLOAD_DIR, objectPath);

@@ -123,14 +123,26 @@ async function recoverStuckPosts() {
 }
 
 async function tick() {
-  if (running || stopping) return;
+  if (stopping) return;
+  await runSchedulerTick();
+}
+
+/**
+ * Runs one scheduler pass and waits for it to finish. Used on serverless hosts
+ * (Vercel), where a cron request triggers each tick instead of setInterval.
+ */
+export async function runSchedulerTick(): Promise<{ ok: boolean; error?: string }> {
+  if (running) return { ok: true, error: 'A tick is already running' };
   running = true;
   try {
     await recoverStuckPosts();
     await publishDuePosts();
     await runDueWorkflows();
+    return { ok: true };
   } catch (error) {
-    console.error('[scheduler] Tick failed:', describeError(error));
+    const message = describeError(error);
+    console.error('[scheduler] Tick failed:', message);
+    return { ok: false, error: message };
   } finally {
     running = false;
   }

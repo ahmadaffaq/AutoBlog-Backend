@@ -39,6 +39,10 @@ const schema = z.object({
     .transform((v) => v === 'true'),
   SCHEDULER_INTERVAL_SECONDS: z.coerce.number().int().min(15).default(60),
 
+  // Secret that cron callers send as "Authorization: Bearer <CRON_SECRET>" to /api/cron/tick
+  // (Vercel Cron sends it automatically when this variable is set in the project).
+  CRON_SECRET: z.string().min(16, 'CRON_SECRET must be at least 16 characters').optional().or(z.literal('')),
+
   // Set to "true" only in development to allow sites on private/local networks
   ALLOW_PRIVATE_SITE_URLS: z
     .enum(['true', 'false'])
@@ -49,14 +53,16 @@ const schema = z.object({
 const parsed = schema.safeParse(process.env);
 
 if (!parsed.success) {
-  console.error('❌ Invalid environment configuration:');
-  for (const issue of parsed.error.issues) {
-    console.error(`   - ${issue.path.join('.')}: ${issue.message}`);
-  }
-  process.exit(1);
+  const details = parsed.error.issues.map((issue) => `   - ${issue.path.join('.')}: ${issue.message}`).join('\n');
+  console.error(`❌ Invalid environment configuration:\n${details}`);
+  // Throw rather than process.exit so serverless hosts log the reason with the failed invocation.
+  throw new Error(`Invalid environment configuration:\n${details}`);
 }
 
 export const env = parsed.data;
+
+/** True when running as a serverless function (Vercel sets VERCEL=1). */
+export const isServerless = Boolean(process.env.VERCEL);
 
 export const allowedOrigins = env.WEB_URL.split(',')
   .map((o) => o.trim().replace(/\/$/, ''))
