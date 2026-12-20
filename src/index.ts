@@ -7,6 +7,7 @@ import rateLimit from 'express-rate-limit';
 import multer from 'multer';
 import axios from 'axios';
 import { prisma } from './lib/prisma.js';
+import { dbErrorCode } from './lib/dbError.js';
 import { requireAuth } from './middleware/auth.js';
 import { postsRouter } from './routes/posts.js';
 import { sitesRouter } from './routes/sites.js';
@@ -58,8 +59,9 @@ app.get('/health', async (_req, res) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
     res.json({ status: 'ok', database: 'ok' });
-  } catch {
-    res.status(503).json({ status: 'degraded', database: 'unreachable' });
+  } catch (error) {
+    console.error('[health] Database check failed:', error);
+    res.status(503).json({ status: 'degraded', database: 'unreachable', code: dbErrorCode(error) });
   }
 });
 

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { prisma } from '../lib/prisma.js';
 import type { RequestWithAuth } from '../types.js';
+import { dbErrorCode } from '../lib/dbError.js';
 
 const router: Router = Router();
 
@@ -43,7 +44,7 @@ router.get('/stats', async (req: RequestWithAuth, res) => {
     });
   } catch (error) {
     console.error('Error fetching dashboard stats:', error);
-    res.status(500).json({ success: false, error: 'Failed to fetch stats' });
+    res.status(500).json({ success: false, error: 'Failed to fetch stats', code: dbErrorCode(error) });
   }
 });
 
