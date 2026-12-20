@@ -2,8 +2,6 @@
 node_modules/
 
 # Secrets — never commit
-.env
-.env.*
 !.env.example
 
 # Build output
@@ -18,4 +16,4 @@ uploads/*
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
+config.bat
